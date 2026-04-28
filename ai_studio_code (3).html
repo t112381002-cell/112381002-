@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <title>花瓶調味罐穩定性視覺化模擬</title>
+    <style>
+        body {
+            font-family: "PingFang TC", "Microsoft JhengHei", sans-serif;
+            margin: 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            background-color: #ffffff;
+            color: #333;
+        }
+
+        .app-container {
+            display: flex;
+            width: 1000px;
+            height: 700px;
+            background: white;
+        }
+
+        /* 左側控制台 */
+        .sidebar {
+            flex: 0 0 380px;
+            padding: 60px;
+            display: flex;
+            flex-direction: column;
+            border-right: 1px solid #f5f5f5;
+        }
+
+        h1 {
+            font-size: 22px;
+            font-weight: 600;
+            margin-bottom: 40px;
+            letter-spacing: 2px;
+        }
+
+        .input-item {
+            margin-bottom: 30px;
+        }
+
+        .label-box {
+            display: flex;
+            justify-content: space-between;
+            font-size: 13px;
+            color: #999;
+            margin-bottom: 12px;
+        }
+
+        .value-display {
+            color: #000;
+            font-weight: bold;
+        }
+
+        input[type="range"] {
+            -webkit-appearance: none;
+            width: 100%;
+            height: 1px;
+            background: #ddd;
+            outline: none;
+        }
+
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 10px;
+            height: 10px;
+            background: #000;
+            border-radius: 50%;
+            cursor: pointer;
+            transition: 0.2s;
+        }
+
+        input[type="range"]::-webkit-slider-thumb:hover {
+            transform: scale(1.3);
+        }
+
+        /* 數據顯示區 */
+        .stats-area {
+            margin-top: auto;
+            padding-top: 30px;
+            border-top: 1px solid #f5f5f5;
+        }
+
+        .stat-label {
+            font-size: 13px;
+            color: #999;
+            margin-bottom: 5px;
+        }
+
+        .angle-val {
+            font-size: 36px;
+            font-weight: 200;
+            margin-bottom: 15px;
+        }
+
+        .cog-val {
+            font-size: 14px;
+            color: #333;
+        }
+
+        .status-pill {
+            display: inline-block;
+            padding: 5px 15px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: bold;
+            margin-top: 15px;
+        }
+
+        .stable { background: #f0f9eb; color: #67c23a; }
+        .danger { background: #fef0f0; color: #f56c6c; }
+
+        /* 右側模擬畫布 */
+        .visualizer {
+            flex: 1;
+            background-color: #fafafa;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            position: relative;
+            transition: background-color 0.4s;
+        }
+
+        .visualizer.is-danger {
+            background-color: #fff5f5;
+        }
+
+        #vaseCanvas {
+            max-width: 90%;
+            max-height: 90%;
+        }
+
+        .alert-msg {
+            position: absolute;
+            top: 50px;
+            color: #f56c6c;
+            font-weight: bold;
+            font-size: 18px;
+            letter-spacing: 1px;
+            display: none;
+        }
+
+        .is-danger .alert-msg {
+            display: block;
+        }
+    </style>
+</head>
+<body>
+
+<div class="app-container">
+    <div class="sidebar">
+        <h1>穩定性模擬分析</h1>
+
+        <div class="input-item">
+            <div class="label-box"><span>瓶身直徑 (D)</span> <span class="value-display"><span id="v-dia">50</span> mm</span></div>
+            <input type="range" id="dia" min="45" max="85" value="50">
+        </div>
+
+        <div class="input-item">
+            <div class="label-box"><span>瓶身高度 (H)</span> <span class="value-display"><span id="v-height">160</span> mm</span></div>
+            <input type="range" id="height" min="90" max="180" value="160">
+        </div>
+
+        <div class="input-item">
+            <div class="label-box"><span>底座配重 (Wb)</span> <span class="value-display"><span id="v-baseWeight">150</span> g</span></div>
+            <input type="range" id="baseWeight" min="50" max="450" value="150">
+        </div>
+
+        <div class="input-item">
+            <div class="label-box"><span>插花總高 (Fh)</span> <span class="value-display"><span id="v-flowerH">180</span> mm</span></div>
+            <input type="range" id="flowerH" min="80" max="280" value="180">
+        </div>
+
+        <div class="stats-area">
+            <div class="stat-label">臨界傾倒角度</div>
+            <div class="angle-val" id="angle-text">0°</div>
+            <div class="cog-val">重心高度 (CoG): <span id="cog-text">0</span> mm</div>
+            <div id="status-tag" class="status-pill">檢測中</div>
+        </div>
+    </div>
+
+    <div class="visualizer" id="visualizer-box">
+        <div class="alert-msg">⚠️ 結構不穩定：容易翻倒</div>
+        <canvas id="vaseCanvas" width="500" height="600"></canvas>
+    </div>
+</div>
+
+<script>
+    const canvas = document.getElementById('vaseCanvas');
+    const ctx = canvas.getContext('2d');
+    const visualizerBox = document.getElementById('visualizer-box');
+    const statusTag = document.getElementById('status-tag');
+
+    const SCALE = 2.2; 
+    const FLOWER_HEAD_WEIGHT = 15; // 花朵重量
+
+    function runSimulation() {
+        const D = parseFloat(document.getElementById('dia').value);
+        const H = parseFloat(document.getElementById('height').value);
+        const Wb = parseFloat(document.getElementById('baseWeight').value);
+        const Fh = parseFloat(document.getElementById('flowerH').value);
+
+        // 更新 UI 文字
+        document.getElementById('v-dia').innerText = D;
+        document.getElementById('v-height').innerText = H;
+        document.getElementById('v-baseWeight').innerText = Wb;
+        document.getElementById('v-flowerH').innerText = Fh;
+
+        // 重心物理運算
+        const Wv = (D * H * 0.015); // 估算瓶身重量
+        const yCoG = (Wb * 2 + Wv * (H * 0.4) + FLOWER_HEAD_WEIGHT * Fh) / (Wb + Wv + FLOWER_HEAD_WEIGHT);
+
+        const rad = Math.atan((D / 2) / yCoG);
+        const deg = (rad * 180 / Math.PI).toFixed(1);
+
+        document.getElementById('cog-text').innerText = yCoG.toFixed(1);
+        document.getElementById('angle-text').innerText = deg + "°";
+
+        // 判定：小於 20 度視為不可行
+        const isDanger = deg < 20;
+
+        if (isDanger) {
+            visualizerBox.classList.add('is-danger');
+            statusTag.innerText = "不符合安全標準";
+            statusTag.className = "status-pill danger";
+            document.getElementById('angle-text').style.color = "#f56c6c";
+        } else {
+            visualizerBox.classList.remove('is-danger');
+            statusTag.innerText = "結構穩定";
+            statusTag.className = "status-pill stable";
+            document.getElementById('angle-text').style.color = "#333";
+        }
+
+        draw(D, H, Fh, yCoG, isDanger);
+    }
+
+    function draw(D, H, Fh, yCoG, isDanger) {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        const cx = canvas.width / 2;
+        const cy = 520; // 地面位置
+
+        ctx.save();
+
+        // 模擬傾斜動畫
+        if (isDanger) {
+            ctx.translate(cx + (D/2)*SCALE, cy);
+            ctx.rotate(12 * Math.PI / 180);
+            ctx.translate(-(cx + (D/2)*SCALE), -cy);
+        }
+
+        // 1. 繪製花梗 (插到底部)
+        ctx.strokeStyle = isDanger ? "#ffcccc" : "#4a5d4a";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - 5); // 梗底部
+        ctx.lineTo(cx, cy - Fh * SCALE); // 延伸到花頭高度
+        ctx.stroke();
+
+        // 2. 繪製漂亮的花朵 (多層瓣)
+        const flowerY = cy - Fh * SCALE;
+        drawFlower(cx, flowerY, isDanger);
+
+        // 3. 繪製瓶身 (半透明質感)
+        const rBase = (D / 2) * SCALE;
+        const rWaist = rBase * 0.55;
+        const rTop = rBase * 0.8;
+        const vH = H * SCALE;
+
+        ctx.beginPath();
+        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = isDanger ? "#f56c6c" : "#333";
+        ctx.moveTo(cx + rBase, cy);
+        ctx.bezierCurveTo(cx + rBase, cy - vH * 0.3, cx + rWaist, cy - vH * 0.6, cx + rTop, cy - vH);
+        ctx.lineTo(cx - rTop, cy - vH);
+        ctx.bezierCurveTo(cx - rWaist, cy - vH * 0.6, cx - rBase, cy - vH * 0.3, cx - rBase, cy);
+        ctx.closePath();
+        ctx.fillStyle = "rgba(255, 255, 255, 0.6)"; // 半透明使花梗可見
+        ctx.fill();
+        ctx.stroke();
+
+        // 4. 重心標記 (CoG)
+        const cogY = cy - yCoG * SCALE;
+        
+        // 傾倒臨界線 (虛線)
+        ctx.setLineDash([5, 5]);
+        ctx.strokeStyle = isDanger ? "rgba(245, 108, 108, 0.6)" : "rgba(0,0,0,0.15)";
+        ctx.beginPath();
+        ctx.moveTo(cx, cogY);
+        ctx.lineTo(cx + rBase, cy);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // 十字線與紅點
+        ctx.strokeStyle = isDanger ? "#f56c6c" : "#000";
+        ctx.lineWidth = 0.8;
+        ctx.beginPath();
+        ctx.moveTo(cx - 15, cogY); ctx.lineTo(cx + 15, cogY);
+        ctx.moveTo(cx, cogY - 15); ctx.lineTo(cx, cogY + 15);
+        ctx.stroke();
+
+        ctx.fillStyle = isDanger ? "#f56c6c" : "#000";
+        ctx.beginPath();
+        ctx.arc(cx, cogY, 4, 0, Math.PI*2);
+        ctx.fill();
+        
+        ctx.font = "bold 11px sans-serif";
+        ctx.fillText("重心位置", cx + 20, cogY + 4);
+
+        ctx.restore();
+
+        // 繪製地面
+        ctx.strokeStyle = "#eee";
+        ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(cx - 150, cy); ctx.lineTo(cx + 150, cy); ctx.stroke();
+    }
+
+    function drawFlower(x, y, isDanger) {
+        const petalColor = isDanger ? "#ffeded" : "#f8c8dc";
+        const centerColor = isDanger ? "#f56c6c" : "#d4a3a3";
+        
+        ctx.fillStyle = petalColor;
+        // 繪製外層瓣
+        for(let i=0; i<8; i++) {
+            ctx.save();
+            ctx.translate(x, y);
+            ctx.rotate((i * 45) * Math.PI / 180);
+            ctx.beginPath();
+            ctx.ellipse(7, 0, 8, 5, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+        }
+        // 繪製內層瓣
+        ctx.fillStyle = isDanger ? "#fcc" : "#fbc";
+        for(let i=0; i<6; i++) {
+            ctx.save();
+            ctx.translate(x, y);
+            ctx.rotate((i * 60 + 20) * Math.PI / 180);
+            ctx.beginPath();
+            ctx.ellipse(4, 0, 5, 3, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+        }
+        // 花蕊
+        ctx.fillStyle = centerColor;
+        ctx.beginPath();
+        ctx.arc(x, y, 3, 0, Math.PI * 2);
+        ctx.fill();
+    }
+
+    // 綁定輸入事件
+    document.querySelectorAll('input').forEach(input => {
+        input.addEventListener('input', runSimulation);
+    });
+
+    // 啟動
+    runSimulation();
+</script>
+
+</body>
+</html>
